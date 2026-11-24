@@ -14,5 +14,17 @@ MDK-ARM/DebugConfig/
 *.crf
 *.o
 *.d
+*.bin
+*.elf
+*.bak
+*.tmp
+*.orig
+*.rej
+*.log
+Objects/
+Listings/
 .idea/
 .vscode/
+
+# nested clone of the GitHub repo kept locally; not part of this firmware tree
+OpticRadar/
