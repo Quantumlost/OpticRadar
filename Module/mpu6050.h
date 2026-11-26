@@ -29,7 +29,10 @@ typedef struct {
 
 HAL_StatusTypeDef MPU6050_Init(void);
 HAL_StatusTypeDef MPU6050_ReadRawData(MPU6050_Data *data);
+
 void MPU6050_CalibrateGyro(void);
+void MPU6050_CalibrateAccel(void);
+
 HAL_StatusTypeDef MPU6050_GetScaledData(MPU6050_ScaledData *data);
 
 #endif

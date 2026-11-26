@@ -783,6 +783,11 @@
               <FileType>1</FileType>
               <FilePath>..\Module\RadarDisplay.c</FilePath>
             </File>
+            <File>
+              <FileName>Motion.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Module\Motion.c</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

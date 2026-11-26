@@ -40,6 +40,7 @@
 #include "Radar.h"
 #include "RadarDisplay.h"
 #include "Uart.h"
+#include "Motion.h"
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -92,6 +93,9 @@ char uart_response[80];
 char uart_screen[80];
 uint32_t uart_display_tick = 0;
 uint8_t uart_display_hold = 0;
+
+uint32_t motion_update_tick = 0;
+uint32_t motion_display_tick = 0;
 
 /* USER CODE END PV */
 
@@ -147,9 +151,12 @@ int main(void)
   Key_Init();
   Radar_Init();
   RadarDisplay_Init();
+  Motion_Init();
 
   Uart_Init();
 
+  MPU6050_CalibrateGyro();
+  MPU6050_CalibrateAccel();
 
   BreathLED_Breath(3);
 
@@ -164,7 +171,7 @@ int main(void)
   HAL_Delay(1000);
 
   OLED_Clear();
-
+	
   if (MPU6050_Init() != HAL_OK) {
     OLED_ShowString(0, 0, "MPU6050 Preparing...");
   }
@@ -179,6 +186,7 @@ int main(void)
   }
 
   OLED_Refresh();
+	
 
   // 静止校准
   MPU6050_CalibrateGyro();
@@ -191,11 +199,11 @@ int main(void)
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
+  
   while (1)
   {
     // 串口数据收发
     if (Uart_GetCommand(uart_command, sizeof(uart_command))) {
-
       // 串口数据传输
       sprintf(uart_response, "%s is ok", uart_command);
 
@@ -212,28 +220,53 @@ int main(void)
       uart_display_hold = 1;
       uart_display_tick = HAL_GetTick();
     }
-    
-    
-    Radar_UpdateScanAngle();
-    Radar_UpdateTrack();
 
-    if (Radar_IsCurrentDistanceValid() && Radar_GetCurrentDistance() <= ALARM_DISTANCE) {
-      Beep_On();
-    }
-    else {
-      Beep_Off();
-    }
-
+    // 串口显示保持时间
     if (uart_display_hold && HAL_GetTick() - uart_display_tick >= 1000) {
       uart_display_hold = 0;
     }
 
-    if (!uart_display_hold && HAL_GetTick() - radar_display_tick >= 100) {
-      radar_display_tick = HAL_GetTick();
+    // SCAN / TRACK 模式
+    if (Radar_GetMode() != RADAR_MODE_MOTION) {
+      Radar_UpdateScanAngle();
+      Radar_UpdateTrack();
 
-      RadarDisplay_Draw();
+      if (Radar_IsCurrentDistanceValid() && Radar_GetCurrentDistance() <= ALARM_DISTANCE) {
+        Beep_On();
+      }
+      else {
+        Beep_Off();
+      }
+
+      if (!uart_display_hold && HAL_GetTick() - radar_display_tick >= 100) {
+        radar_display_tick = HAL_GetTick();
+        RadarDisplay_Draw();
+      }
     }
 
+    // MOTION 模式
+    else {
+      Beep_Off();
+
+      // 每20ms更新运动数据
+      if (HAL_GetTick() - motion_update_tick >= 20) {
+        motion_update_tick = HAL_GetTick();
+
+        Motion_Update();
+
+        motion_update_tick = HAL_GetTick();
+        Motion_Update();
+        
+      }
+
+      // 每100ms刷新轨迹界面
+      if (!uart_display_hold && HAL_GetTick() - motion_display_tick >= 100) {
+        motion_display_tick = HAL_GetTick();
+        Motion_Display();
+      }
+    }
+
+    // 按键扫描
     now = HAL_GetTick();
 
     if (now - last_key_scan >= 10) {
@@ -241,16 +274,33 @@ int main(void)
 
       Key_Scan();
 
-      if (Key_GetEvent() == KEY_EVENT_PRESS) {
-        if (Radar_GetMode() == RADAR_MODE_SCAN) {
+      Key_Event_t key_event = Key_GetEvent();
+
+      // 短按
+      if (key_event == KEY_EVENT_PRESS) {
+        if (Radar_GetMode() == RADAR_MODE_MOTION) {
+          Radar_SetMode(RADAR_MODE_SCAN);
+        }
+        else if (Radar_GetMode() == RADAR_MODE_SCAN) {
           Radar_SetMode(RADAR_MODE_TRACK);
         }
         else {
           Radar_SetMode(RADAR_MODE_SCAN);
+          }
+      }
+
+      // 长按1秒
+      else if (key_event == KEY_EVENT_LONG_PRESS) {
+        if (Radar_GetMode() != RADAR_MODE_MOTION) {
+          Motion_Clear();
+          Radar_SetMode(RADAR_MODE_MOTION);
+
+          Beep_Off();
+          motion_update_tick = HAL_GetTick();
+          motion_display_tick = HAL_GetTick();
         }
       }
     }
-    
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

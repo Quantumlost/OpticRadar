@@ -2,6 +2,7 @@
 #include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_def.h"
 #include "stm32f1xx_hal_i2c.h"
+#include <assert.h>
 #include <stdint.h>
 #include "mpu6050.h"
 
@@ -71,26 +72,58 @@ static int32_t Gyro_X_Offset = 0;
 static int32_t Gyro_Y_Offset = 0;
 static int32_t Gyro_Z_Offset = 0;
 
+static float Accel_X_Offset = 0.0f;
+static float Accel_Y_Offset = 0.0f;
+
 void MPU6050_CalibrateGyro(void) {
     MPU6050_Data data;
+
     int32_t sum_x = 0;
     int32_t sum_y = 0;
     int32_t sum_z = 0;
 
-    uint16_t i;
+    uint16_t count = 0;
 
-    for (i = 0; i< 500; i++) {
+    for (uint16_t i = 0; i< 500; i++) {
         if (MPU6050_ReadRawData(&data) == HAL_OK) {
             sum_x += data.Gyro_X;
             sum_y += data.Gyro_Y;
             sum_z += data.Gyro_Z;
+            count++;
         }
 
         HAL_Delay(2);
 
-        Gyro_X_Offset = sum_x / 500;
-        Gyro_Y_Offset = sum_y / 500;
-        Gyro_Z_Offset = sum_z / 500;
+        if (count > 0) {
+            Gyro_X_Offset = sum_x / count;
+            Gyro_Y_Offset = sum_y / count;
+            Gyro_Z_Offset = sum_z / count;
+        }
+    }
+}
+
+void MPU6050_CalibrateAccel(void) {
+    MPU6050_Data raw;
+
+    float sum_x = 0.0f;
+    float sum_y = 0.0f;
+
+    uint16_t count = 0;
+
+    for (uint16_t i = 0; i < 500; i++) {
+        if (MPU6050_ReadRawData(&raw) == HAL_OK) {
+            sum_x += raw.Accel_X / 16384.0f;
+            sum_y += raw.Accel_Y / 16384.0f;
+
+            count++;
+        }
+        
+        HAL_Delay(2);
+    }
+
+    if (count > 0) {
+        Accel_X_Offset = sum_x / count;
+        Accel_Y_Offset = sum_y / count;
     }
 }
 
@@ -107,8 +140,8 @@ HAL_StatusTypeDef MPU6050_GetScaledData(MPU6050_ScaledData *data) {
     }
 
     //  加速度 (g)
-    data -> Accel_X = raw.Accel_X / 16384.0f;
-    data -> Accel_Y = raw.Accel_Y / 16384.0f;
+    data -> Accel_X = raw.Accel_X / 16384.0f - Accel_X_Offset;
+    data -> Accel_Y = raw.Accel_Y / 16384.0f - Accel_Y_Offset;
     data -> Accel_Z = raw.Accel_Z / 16384.0f;
 
     // 角速度 (°/s)
@@ -118,3 +151,4 @@ HAL_StatusTypeDef MPU6050_GetScaledData(MPU6050_ScaledData *data) {
 
     return HAL_OK;
 }
+

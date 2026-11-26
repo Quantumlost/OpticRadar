@@ -1,374 +1,642 @@
-# LumiRadar / 光雷达
+# OpticRadar
 
-[English](#english) | [中文](#中文)
+[English](#english) \| [简体中文](#简体中文)
 
-An open-loop mechanical scanning lidar prototype on **STM32F103C8T6** / 基于 **STM32F103C8T6** 的开环机械扫描激光雷达原型。
-Repository 仓库: `Quantumlost/OpticRadar` · Firmware name 固件名: **LumiRadar**
+**OpticRadar** is an STM32F103C8T6-based mechanical-scanning optical
+ranging and visualization prototype. It combines servo-controlled
+scanning, VL53L0X time-of-flight ranging, OLED visualization, MPU6050
+motion sensing, and interactive operating modes.
 
----
+Repository: `Quantumlost/OpticRadar`\
+Firmware / project name: **OpticRadar**
 
-<a id="english"></a>
+------------------------------------------------------------------------
+
+`<a id="english">`{=html}`</a>`{=html}
+
 ## English
 
-### 1. Background and design goals
+### 1. Project overview
 
-Mechanical scanning lidars rotate a single ranging element to sample the environment bearing by
-bearing, trading update rate for simplicity and cost — a suitable teaching / competition platform.
-LumiRadar implements the whole signal chain on one low-cost MCU:
+OpticRadar is an embedded-system prototype that demonstrates how a
+low-cost microcontroller can coordinate ranging, motion sensing,
+actuation, data processing, and real-time visualization.
 
-- **Actuation** – position-controlled hobby servo, 50 Hz PWM, sweeping 0–180°.
-- **Ranging** – ST VL53L0X time-of-flight sensor over I²C, single-shot per bearing.
-- **Perception** – per-bearing range table, nearest-obstacle extraction, polar→Cartesian mapping.
-- **Visualisation** – framebuffer OLED driver: graticule, point cloud, target mark.
-- **Interaction** – mode key, proximity buzzer, boot identity screen, UART command channel.
+A servo rotates the VL53L0X ranging sensor across a horizontal angular
+range. The firmware associates each measurement with its corresponding
+bearing, builds a range map, and renders the result on a 128 × 64 OLED.
 
-Design goals: one firmware image (no host processing for basic operation); non-blocking super-loop
-(all timing from `HAL_GetTick()`); explicit invalidation of stale returns; exactly one OLED refresh
-per display frame.
+The project also integrates an MPU6050 inertial measurement unit. In
+addition to displaying sensor information, the firmware includes an
+experimental Motion mode for drawing a relative movement trace. This
+IMU-based trace is intended for demonstration and algorithm development;
+it is not a precision displacement measurement system.
 
-### 2. Hardware composition
+Main capabilities:
 
-| Item | Part / interface | Notes |
-|---|---|---|
-| MCU | STM32F103C8T6 (Cortex-M3, 72 MHz) | HSE 8 MHz ×9 PLL; APB1 = 36 MHz |
-| Laser ranger | ST VL53L0X, I²C `0x52` (8-bit) | single-shot; returns > 400 mm gated invalid |
-| Scan actuator | Hobby servo, TIM3_CH1 | 50 Hz PWM, 500–2500 µs ↔ 0–180° |
-| IMU | MPU6050, I²C `0x68<<1` | accel/gyro; gyro bias calibrated at boot |
-| Display | 128×64 OLED, I²C `0x78` | page-framebuffer driver |
-| Proximity alarm | Active buzzer, active-low | on below 200 mm |
-| Mode key | Tactile switch, pull-up, active-low | debounced, toggles SCAN/TRACK |
-| Status LED | On-board LED, active-low | software-PWM breathing at boot |
-| Host link | USART1, 115200 8N1 | command echo |
+-   **Mechanical scanning** -- servo-controlled sweep from 0° to 180°
+    and back.
+-   **Distance measurement** -- VL53L0X time-of-flight ranging over I²C.
+-   **Obstacle mapping** -- bearing-indexed range data and
+    polar-to-Cartesian conversion.
+-   **Target tracking** -- servo points toward the nearest valid target
+    found in a completed scan.
+-   **Motion sensing** -- MPU6050 accelerometer and gyroscope data
+    acquisition.
+-   **Motion visualization** -- experimental relative trajectory display
+    on the OLED.
+-   **User interaction** -- operating-mode key, proximity buzzer, status
+    LED, and UART command channel.
 
-Pin map 引脚:
+### 2. Hardware
 
-| Peripheral | Pin | Configuration |
-|---|---|---|
-| I²C1 (VL53L0X / MPU6050 / OLED) | PB6 / PB7 | SCL / SDA, 100 kHz |
-| Servo PWM | PA6 | TIM3_CH1, PSC=71 (1 MHz), ARR=19999 (20 ms) |
-| Buzzer | PB0 | GPIO out, active-low |
-| Mode key | PB12 | GPIO in, pull-up, active-low |
-| USART1 | PA9 / PA10 | TX / RX, 115200 8N1 |
-| Status LED | PC13 | GPIO out, active-low |
+  -----------------------------------------------------------------------
+  Component               Device / interface      Description
+  ----------------------- ----------------------- -----------------------
+  MCU                     STM32F103C8T6           ARM Cortex-M3,
+                                                  configured for 72 MHz
 
-### 3. Software environment and toolchain
+  Distance sensor         ST VL53L0X              I²C time-of-flight
+                                                  ranging
 
-- **STM32CubeMX** – pin/clock/peripheral config (`Lidar.ioc`).
-- **STM32F1xx HAL Driver** – peripheral abstraction.
-- **Keil MDK-ARM (µVision, ARMCC)** – primary build & flash (`MDK-ARM/Lidar.uvprojx`).
-- **ST VL53L0X API** – vendored under `Module/VL53L0X_ST/`.
-- **arm-none-eabi-gcc** – optional host-side syntax check (not the shipping build).
-- CMake / arm-clang files exist under `cmake/` but the CubeMX CMake project is **not yet reconciled**
-  with the current tree (see status).
+  Servo                   Hobby servo, TIM3_CH1   50 Hz PWM position
+                                                  control
 
-### 4. Software architecture
+  IMU                     MPU6050                 Accelerometer and
+                                                  gyroscope
 
-```
-Core/            CubeMX startup, clock, peripheral init, IRQ plumbing; main.c = super-loop
-Module/          one module per concern
-  Radar.*        scan/track state machine, range table, nearest target, polar->Cartesian map
-  RadarDisplay.* OLED frame composition (mode / IMU / info lines, graticule, points, target)
-  Servo.*        angle->pulse + TIM3 compare update
-  VL53L0X.*      wrapper over ST API (init, single-shot, median-filter helper)
-  VL53L0X_ST/    vendored ST API core + byte-wise I2C platform
-  mpu6050.*      register access, scaling, gyro bias calibration
-  Attitude.*     complementary-filter roll/pitch (present, integration pending)
-  Oled.*         page framebuffer, text/Chinese glyphs, pixel/line/semicircle primitives
-  Uart.*         interrupt RX framing + command retrieval + transmit
-  Key.*          debounce state machine + press latch
-  Beep.*         buzzer on/off
-  BreathLED.*    software-PWM breathing / blink on PC13
-Drivers/         CMSIS + STM32F1xx HAL (vendored, unmodified)
-MDK-ARM/         Keil project + RTE
-cmake/           alternative toolchain files (WIP)
-```
+  Display                 128 × 64 OLED           I²C framebuffer display
 
-`Radar` owns *what/where*; `RadarDisplay` owns *how drawn*; peripheral modules own the protocol;
-`main.c` only wires and schedules by tick.
+  Buzzer                  Active buzzer           Active-low proximity
+                                                  alarm
 
-#### 4.1 Measurement & display pipeline
+  Mode key                Tactile switch          Active-low input with
+                                                  pull-up
 
-```mermaid
+  Status LED              On-board LED, PC13      Active-low status
+                                                  indication
+
+  Host interface          USART1                  115200 baud, 8 data
+                                                  bits, no parity, 1 stop
+                                                  bit
+  -----------------------------------------------------------------------
+
+#### Pin assignment
+
+  Peripheral                       MCU pin      Configuration
+  -------------------------------- ------------ ---------------------------------
+  I²C1: VL53L0X / MPU6050 / OLED   PB6 / PB7    SCL / SDA
+  Servo PWM                        PA6          TIM3_CH1
+  Buzzer                           PB0          GPIO output, active-low
+  Mode key                         PB12         GPIO input, pull-up, active-low
+  USART1 TX / RX                   PA9 / PA10   115200 8N1
+  Status LED                       PC13         GPIO output, active-low
+
+The I²C devices share the I²C1 bus. Check the actual module wiring and
+device address configuration when reproducing the hardware.
+
+### 3. Development environment
+
+-   **STM32CubeMX** -- clock, pin, and peripheral configuration.
+-   **STM32F1xx HAL** -- peripheral driver layer.
+-   **Keil MDK-ARM / µVision** -- primary project build and ST-Link
+    download workflow.
+-   **ST VL53L0X API** -- vendor ranging API integrated into the
+    project.
+-   **C language** -- application and peripheral modules.
+
+The repository also contains CMake-related files. The Keil project is
+the primary build path described by the current project configuration;
+treat the alternative CMake route as work in progress until its source
+paths and build configuration have been verified.
+
+### 4. Firmware architecture
+
+The firmware is organized into modules with separate responsibilities:
+
+  -----------------------------------------------------------------------
+  Module                              Responsibility
+  ----------------------------------- -----------------------------------
+  `Radar.*`                           Scan/track state, angle and range
+                                      data, target selection, coordinate
+                                      conversion
+
+  `RadarDisplay.*`                    Radar-screen composition and OLED
+                                      rendering
+
+  `Motion.*`                          MPU6050 sampling, relative motion
+                                      calculation, trajectory storage and
+                                      display
+
+  `Servo.*`                           Servo angle-to-PWM control
+
+  `VL53L0X.*`                         Ranging sensor wrapper and
+                                      measurement interface
+
+  `VL53L0X_ST/`                       ST vendor API and platform I²C
+                                      layer
+
+  `mpu6050.*`                         MPU6050 register access, data
+                                      conversion and calibration
+
+  `Attitude.*`                        Roll/pitch estimation module;
+                                      integration status should be
+                                      checked against the current source
+
+  `Oled.*`                            OLED framebuffer, text, pixel and
+                                      line drawing primitives
+
+  `Uart.*`                            UART receive framing, command
+                                      retrieval and transmission
+
+  `Key.*`                             Key scanning, debounce and event
+                                      generation
+
+  `Beep.*`                            Buzzer control
+
+  `BreathLED.*`                       LED blink and breathing effects
+  -----------------------------------------------------------------------
+
+`Radar` manages radar data and operating logic. `RadarDisplay` handles
+radar-screen rendering. `Motion` handles the experimental motion view.
+Peripheral modules encapsulate their corresponding hardware interfaces,
+while `main.c` initializes the modules and schedules periodic work.
+
+### 5. Operating modes
+
+The firmware includes three operating modes.
+
+#### SCAN -- mechanical scanning
+
+-   The servo sweeps between 0° and 180°.
+-   The sensor takes a distance measurement at each scan bearing after
+    the servo has settled.
+-   Measurements are associated with their corresponding angles.
+-   Invalid or out-of-range measurements are treated as invalid rather
+    than being retained as valid obstacle points.
+-   The completed scan data is converted from polar coordinates to
+    screen coordinates for display.
+
+The current project configuration describes a 10° scan step and a 400 mm
+display/range validity threshold. Confirm these values against the
+current source if they have been changed.
+
+#### TRACK -- target tracking
+
+-   The firmware uses the nearest valid target from the most recently
+    completed scan.
+-   The servo is commanded toward that target's bearing.
+-   The OLED indicates the tracking state and target position.
+
+This mode follows the target information available from the completed
+scan. Continuous reacquisition of a moving target depends on the current
+tracking implementation and should not be assumed unless it has been
+tested.
+
+#### MOTION -- experimental movement trace
+
+-   The MPU6050 provides accelerometer data for the motion calculation.
+-   The firmware estimates relative movement in the sensor's X/Y plane.
+-   The OLED displays the estimated coordinates and a stored trajectory.
+-   The display uses a scrolling coordinate window when the trace moves
+    beyond the active screen area.
+
+**Important limitation:** accelerometer-only double integration
+accumulates bias and drift. Sensor tilt also changes the gravity
+components measured on the X/Y axes. Therefore, this mode is an
+experimental visualization of relative motion, not a calibrated or
+reliable measurement of real-world displacement. Accurate planar
+tracking would require additional sensing, such as an optical-flow
+sensor or an external reference.
+
+#### Mode-key interaction
+
+The current application logic uses key events to switch between radar
+modes and enter Motion mode. Check the key-event handling in `main.c`
+and `Key.*` for the exact short-press and long-press behavior of the
+firmware version being built.
+
+### 6. Measurement and display flow
+
+``` mermaid
 flowchart TD
-    A[Key / boot] --> B{Radar mode}
-    B -->|SCAN| C[Advance bearing 10 deg, drive servo]
-    C --> D[Servo settle 100 ms]
-    D --> E[VL53L0X single-shot range]
-    E --> F{valid and <= 400 mm?}
-    F -->|no| G[Clear slot, mark invalid]
-    F -->|yes| H[Store polar range, update sweep minimum]
-    H --> I{back at 0 deg after reaching 180 deg?}
-    I -->|yes| J[polar->Cartesian, publish nearest, scan-complete]
-    I -->|no| C
-    B -->|TRACK| K[Range current bearing every 100 ms]
-    K --> L[Steer to nearest bearing of last completed sweep]
-    J --> M[RadarDisplay compose frame]
-    G --> M
-    L --> M
-    M --> N[Single OLED_Refresh per frame]
+    A[System initialization] --> B{Operating mode}
+    B -->|SCAN| C[Move servo to scan bearing]
+    C --> D[Wait for servo to settle]
+    D --> E[Read VL53L0X]
+    E --> F[Validate and store range]
+    F --> G{Scan completed?}
+    G -->|No| C
+    G -->|Yes| H[Update radar map and nearest target]
+    H --> I[Render radar display]
+    B -->|TRACK| J[Use nearest target from completed scan]
+    J --> K[Command servo toward target]
+    K --> I
+    B -->|MOTION| L[Read MPU6050]
+    L --> M[Update relative motion estimate]
+    M --> N[Store and render trajectory]
 ```
 
-Constants (`Module/Radar.c`): step **10°** (19 slots, 0–180°), settle **100 ms**, interval **100 ms**,
-range gate **400 mm**. Nominal one-way sweep ≈3.6 s (18×200 ms, derived not measured). Display redraw
-every **100 ms**.
+### 7. UART interface
 
-#### 4.2 Operating modes (as implemented)
+The firmware includes a USART1 command/echo channel.
 
-- **SCAN** – continuous 0°→180°→0° sweep; one settled single-shot range per bearing. On return to 0°
-  after reaching 180°, convert polar→Cartesian, publish sweep nearest obstacle, raise scan-complete.
-  Invalid readings clear their slot (no stale returns).
-- **TRACK** – via mode key; ranges current bearing every 100 ms and steers servo to the **nearest
-  bearing of the last completed SCAN sweep** (once a valid minimum exists). OLED shows tracked target
-  + larger crosshair. *Limitation:* holds last sweep's nearest bearing; no re-sweep for moving targets
-  yet → continuous re-acquisition **Planned**.
+-   Interface: USART1, 115200 8N1.
+-   Commands are received through the UART module.
+-   The firmware returns an acknowledgement in the form `<cmd> is ok`.
+-   The OLED can temporarily display the received command response
+    before returning to the normal application view.
 
-#### 4.3 Alarm & boot sequence
+The exact frame termination and display-hold behavior should be checked
+against the current `Uart.*` and `main.c` implementation.
 
-Buzzer from live range: valid ≤ **200 mm** → on, else off; SCAN covers all bearings within one sweep.
-Boot: OLED/buzzer/LED/servo/key/radar/display init → UART RX → 3 breathing cycles → student-ID +
-Chinese-name screen → MPU6050 init → VL53L0X init (READY/error) → gyro calibration → UART
-"Radar System Ready!".
+### 8. Build and flash
 
-#### 4.4 UART command channel
+1.  Open the Keil project in the repository.
+2.  Check that the device is configured as STM32F103C8T6 / STM32F103xB
+    as appropriate for the target board.
+3.  Build or rebuild the project.
+4.  Connect the board using ST-Link.
+5.  Download the firmware and reset the board.
+6.  Verify the OLED, sensor initialization, servo movement, key input,
+    buzzer, and UART output.
 
-Interrupt RX, one byte at a time; frame closed by `\r`/`\n` **or 20 ms idle gap** (bare command OK).
-Reply `<cmd> is ok` over UART; OLED shows `<cmd> is ok!` held **1 s** then returns to live map.
-Example: send `SCAN` → `SCAN is ok`.
+The original project tree uses the following Keil project path:
 
-### 5. Directory structure
-
+``` text
+MDK-ARM/Lidar.uvprojx
 ```
+
+The internal project filename may retain the earlier `Lidar` name; the
+repository and firmware project identity is **OpticRadar**. Do not
+rename project files or paths unless the corresponding Keil references
+and build configuration are updated as well.
+
+### 9. Project status
+
+The status below distinguishes the established radar functions from the
+experimental motion feature. Update it as hardware tests and source
+changes are completed.
+
+  -----------------------------------------------------------------------
+  Feature                             Status
+  ----------------------------------- -----------------------------------
+  STM32F103C8T6 HAL-based firmware    Implemented
+
+  VL53L0X initialization and ranging  Implemented
+  integration                         
+
+  Servo-controlled mechanical         Implemented
+  scanning                            
+
+  Radar range data and map rendering  Implemented
+
+  SCAN / TRACK operating logic        Implemented; tracking limitations
+                                      remain
+
+  OLED text and graphics primitives   Implemented
+
+  MPU6050 data acquisition            Implemented
+
+  UART command/echo                   Implemented
+
+  Buzzer and status LED control       Implemented
+
+  Motion-mode relative trajectory     Under development / requires
+  display                             continued validation
+
+  Reliable metric-accurate planar     Not implemented
+  displacement                        
+
+  Continuous moving-target            Planned / implementation-dependent
+  reacquisition                       
+
+  Host-side visualization and data    Planned
+  logging                             
+  -----------------------------------------------------------------------
+
+### 10. Repository structure
+
+The following is the structure documented by the current project README.
+Check the actual repository tree before relying on every path.
+
+``` text
 .
-├── Core/  Inc/ Src/        # CubeMX + application main
-├── Module/                # application modules; VL53L0X_ST/ vendored ST API
-├── Drivers/               # CMSIS + HAL (vendored)
-├── MDK-ARM/               # Keil project + RTE
-├── cmake/                 # alternative toolchain (WIP)
-├── APP/  System/          # reserved, currently empty
-├── Lidar.ioc              # CubeMX config
-├── CMakeLists.txt / CMakePresets.json
+├── Core/
+│   ├── Inc/
+│   └── Src/
+├── Module/
+│   ├── Radar.*
+│   ├── RadarDisplay.*
+│   ├── Motion.*
+│   ├── Servo.*
+│   ├── VL53L0X.*
+│   ├── VL53L0X_ST/
+│   ├── mpu6050.*
+│   ├── Attitude.*
+│   ├── Oled.*
+│   ├── Uart.*
+│   ├── Key.*
+│   ├── Beep.*
+│   └── BreathLED.*
+├── Drivers/
+├── MDK-ARM/
+├── cmake/
+├── APP/
+├── System/
+├── Lidar.ioc
+├── CMakeLists.txt
+├── CMakePresets.json
 ├── startup_stm32f103xb.s
 ├── STM32F103xx_FLASH.ld
 └── README.md
 ```
 
-Build artefacts (`MDK-ARM/Lidar/`, `*.axf/.hex/.o/.d/.crf/.map/.lst/.bin/.elf`, `build/`, IDE caches)
-are git-ignored, not in the repo.
+### 11. Future work
 
-### 6. Build and flash
+-   Improve Motion-mode display and trajectory continuity.
+-   Evaluate motion-estimation drift and investigate sensor-fusion or
+    optical-flow solutions.
+-   Improve tracking behavior for moving targets.
+-   Add host-side visualization and measurement logging.
+-   Reconcile and verify the alternative CMake build configuration.
+-   Add hardware photographs, OLED screenshots, and a demonstration
+    video.
 
-**Keil MDK-ARM (primary):** open `MDK-ARM/Lidar.uvprojx`; include paths already cover `Core/Inc`,
-`Module`, `Module/VL53L0X_ST/Core|platform`, HAL/CMSIS; *Rebuild all* then *Download* via ST-Link.
-If editing outside µVision, close (decline stale buffers) and reopen before rebuilding.
-
-**Optional gcc syntax check:**
-
-```
-arm-none-eabi-gcc -fsyntax-only -DSTM32F103xB -DUSE_HAL_DRIVER -mcpu=cortex-m3 -std=gnu11 -Wall \
-  -ICore/Inc -IDrivers/STM32F1xx_HAL_Driver/Inc -IDrivers/STM32F1xx_HAL_Driver/Inc/Legacy \
-  -IDrivers/CMSIS/Device/ST/STM32F1xx/Include -IDrivers/CMSIS/Include \
-  -IModule -IModule/VL53L0X_ST/Core -IModule/VL53L0X_ST/platform \
-  Core/Src/main.c Module/Radar.c Module/RadarDisplay.c Module/Uart.c
-```
-
-**CMake route:** present but stale source paths; Keil is the reference build until reconciled.
-
-### 7. Project status
-
-**Implemented:** servo sweep 0–180° (10°) settle-gated ranging; polar table + invalidation +
-polar→Cartesian per sweep; OLED live map (mode/IMU/info lines, graticule, points, TRACK crosshair,
-single refresh); SCAN/TRACK key toggle; nearest publication + TRACK servo lock; buzzer <200 mm;
-MPU6050 init+calib, accel on OLED; boot breathing + ID/name screen; UART echo (idle framing, 1 s hold).
-
-**In progress:** `Attitude` roll/pitch module not yet called from main loop; CMake/arm-clang
-reconciliation.
-
-**Planned:** TRACK continuous re-acquisition of moving targets; obstacle shape reconstruction;
-IMU motion-trajectory rendering; host-side visualisation/logging.
-
-### 8. Media (placeholders)
-
-| Asset | Location | Status |
-|---|---|---|
-| Hardware photo | `docs/media/hardware.jpg` | to be added |
-| OLED SCAN screenshot | `docs/media/oled_scan.png` | to be added |
-| OLED TRACK screenshot | `docs/media/oled_track.png` | to be added |
-| Demo video | `docs/media/demo.mp4` | to be added |
-
-### 9. License
+### 12. License
 
 See [LICENSE](LICENSE).
 
----
+------------------------------------------------------------------------
 
-<a id="中文"></a>
-## 中文
+`<a id="简体中文">`{=html}`</a>`{=html}
 
-### 1. 背景与设计目标
+## 简体中文
 
-机械扫描激光雷达通过旋转单一测距元件逐方位采样环境，以更新率换取简单与低成本，适合作教学/竞赛平台。
-LumiRadar 在单颗低成本 MCU 上实现完整信号链：
+### 1. 项目简介
 
-- **执行** – 位置控制舵机，50 Hz PWM，0–180° 往复扫描。
-- **测距** – ST VL53L0X 飞行时间传感器，I²C，每方位单次测距。
-- **感知** – 逐方位距离表、最近障碍提取、极坐标→直角坐标映射。
-- **显示** – 帧缓冲 OLED 驱动：刻度网、点云、目标标记。
-- **交互** – 模式按键、近距蜂鸣、开机身份屏、串口命令通道。
+**OpticRadar** 是一个基于 STM32F103C8T6
+的机械扫描式光学测距与可视化原型项目。项目将舵机控制、VL53L0X
+飞行时间测距、MPU6050 惯性传感、OLED
+图形显示和串口交互整合在同一套嵌入式固件中。
 
-设计目标：单固件镜像（基本功能无需上位机）；非阻塞主循环（计时全部来自 `HAL_GetTick()`）；
-显式失效过期回波；每显示帧仅一次 OLED 刷新。
+系统通过舵机带动 VL53L0X
+在一定角度范围内扫描，将每个测距结果与对应角度关联，形成距离数据，并在
+128 × 64 OLED 上绘制雷达地图。
+
+项目同时集成 MPU6050。除传感器数据读取与显示外，固件还包含实验性的
+Motion 运动轨迹模式，用于在 OLED
+上绘制相对运动轨迹。该功能主要用于嵌入式开发与算法验证，**不属于高精度位移测量系统**。
+
+主要功能：
+
+-   **机械扫描**：舵机带动测距模块在 0°～180° 范围内往复扫描。
+-   **距离测量**：通过 I²C 读取 VL53L0X 飞行时间测距数据。
+-   **障碍物建图**：按角度保存距离数据，并进行极坐标到屏幕坐标的转换。
+-   **目标跟踪**：根据最近一次完整扫描得到的最近有效目标，控制舵机转向对应角度。
+-   **运动传感**：读取 MPU6050 加速度计和陀螺仪数据。
+-   **运动轨迹显示**：实验性地估算平面相对运动，并在 OLED 上绘制轨迹。
+-   **人机交互**：模式按键、近距离蜂鸣报警、状态 LED 和 UART
+    串口命令通道。
 
 ### 2. 硬件组成
 
-| 部件 | 型号 / 接口 | 说明 |
-|---|---|---|
-| MCU | STM32F103C8T6 (Cortex-M3, 72 MHz) | HSE 8 MHz ×9 PLL；APB1 = 36 MHz |
-| 激光测距 | ST VL53L0X，I²C `0x52`(8位) | 单次测距；>400 mm 判无效 |
-| 扫描执行 | 舵机，TIM3_CH1 | 50 Hz PWM，500–2500 µs ↔ 0–180° |
-| IMU | MPU6050，I²C `0x68<<1` | 加速度/陀螺；开机陀螺零偏校准 |
-| 显示 | 128×64 OLED，I²C `0x78` | 页帧缓冲驱动 |
-| 近距报警 | 有源蜂鸣器，低电平响 | <200 mm 响 |
-| 模式按键 | 轻触开关，上拉，低电平按下 | 消抖，切换 SCAN/TRACK |
-| 状态 LED | 板载 LED，低电平亮 | 开机软件 PWM 呼吸 |
-| 上位机链路 | USART1，115200 8N1 | 命令回显 |
+  部件           型号 / 接口      说明
+  -------------- ---------------- --------------------------------------
+  主控 MCU       STM32F103C8T6    ARM Cortex-M3，系统时钟配置为 72 MHz
+  激光测距模块   ST VL53L0X       I²C 飞行时间测距
+  扫描执行机构   舵机，TIM3_CH1   50 Hz PWM 位置控制
+  惯性传感器     MPU6050          加速度计与陀螺仪
+  显示模块       128 × 64 OLED    I²C 帧缓冲显示
+  蜂鸣器         有源蜂鸣器       低电平触发的近距离报警
+  模式按键       轻触按键         上拉输入，低电平有效
+  状态 LED       板载 LED，PC13   低电平点亮
+  上位机通信     USART1           115200 波特率，8N1
 
-引脚表：
+#### 引脚分配
 
-| 外设 | 引脚 | 配置 |
-|---|---|---|
-| I²C1 (VL53L0X / MPU6050 / OLED) | PB6 / PB7 | SCL / SDA，100 kHz |
-| 舵机 PWM | PA6 | TIM3_CH1，PSC=71 (1 MHz)，ARR=19999 (20 ms) |
-| 蜂鸣器 | PB0 | GPIO 输出，低电平响 |
-| 模式按键 | PB12 | GPIO 输入，上拉，低电平按下 |
-| USART1 | PA9 / PA10 | TX / RX，115200 8N1 |
-| 状态 LED | PC13 | GPIO 输出，低电平亮 |
+  外设                             MCU 引脚     配置
+  -------------------------------- ------------ -----------------------------
+  I²C1：VL53L0X / MPU6050 / OLED   PB6 / PB7    SCL / SDA
+  舵机 PWM                         PA6          TIM3_CH1
+  蜂鸣器                           PB0          GPIO 输出，低电平触发
+  模式按键                         PB12         GPIO 输入，上拉，低电平有效
+  USART1 TX / RX                   PA9 / PA10   115200 8N1
+  状态 LED                         PC13         GPIO 输出，低电平点亮
 
-### 3. 软件环境与工具链
+VL53L0X、MPU6050 和 OLED 共用 I²C1
+总线。复现硬件时，应根据实际模块检查接线、电平和设备地址配置。
 
-- **STM32CubeMX** – 引脚/时钟/外设配置（`Lidar.ioc`）。
-- **STM32F1xx HAL 库** – 外设抽象。
-- **Keil MDK-ARM (µVision, ARMCC)** – 主编译与烧录路径（`MDK-ARM/Lidar.uvprojx`）。
-- **ST VL53L0X API** – 内置于 `Module/VL53L0X_ST/`。
-- **arm-none-eabi-gcc** – 可选上位机语法检查（非交付构建）。
-- `cmake/` 下有 CMake / arm-clang 文件，但 CubeMX 生成的 CMake 工程**尚未与当前源码对齐**（见状态）。
+### 3. 开发环境
+
+-   **STM32CubeMX**：时钟、引脚和外设配置。
+-   **STM32F1xx HAL**：STM32 外设驱动抽象层。
+-   **Keil MDK-ARM / µVision**：主要编译、构建和 ST-Link 烧录环境。
+-   **ST VL53L0X API**：集成的 ST 官方测距 API。
+-   **C 语言**：应用程序与外设模块开发。
+
+仓库中还保留了 CMake 相关文件。目前 README 所依据的工程配置以 Keil
+为主要构建路径；在 CMake
+的源码路径和构建配置完成核对前，应将其视为待完善的备选构建方案。
 
 ### 4. 软件架构
 
-```
-Core/            CubeMX 启动、时钟、外设初始化、中断 plumbing；main.c = 主循环
-Module/          每模块单一职责
-  Radar.*        扫描/跟踪状态机、距离表、最近目标、极坐标->直角坐标映射
-  RadarDisplay.* OLED 帧合成（模式/IMU/信息行、刻度网、点云、目标）
-  Servo.*        角度->脉宽 + TIM3 比较更新
-  VL53L0X.*      ST API 封装（初始化、单次测距、中值滤波辅助）
-  VL53L0X_ST/    内置 ST API 核心 + 逐字节 I2C 平台层
-  mpu6050.*      寄存器访问、换算、陀螺零偏校准
-  Attitude.*     互补滤波 roll/pitch（模块在、接入待做）
-  Oled.*         页帧缓冲、中英文字模、像素/线/半圆图元
-  Uart.*         中断接收判帧 + 命令提取 + 发送
-  Key.*          消抖状态机 + 按下锁存
-  Beep.*         蜂鸣器开关
-  BreathLED.*    PC13 软件 PWM 呼吸/闪烁
-Drivers/         CMSIS + STM32F1xx HAL（内置、未改）
-MDK-ARM/         Keil 工程 + RTE
-cmake/           备选工具链文件（WIP）
-```
+项目采用模块化结构，各模块负责相对独立的功能：
 
-`Radar` 负责"测到什么/在哪"；`RadarDisplay` 负责"怎么画"；外设模块负责协议；`main.c` 只接线与按 tick 调度。
+  ----------------------------------------------------------------------------------------
+  模块                                主要职责
+  ----------------------------------- ----------------------------------------------------
+  `Radar.*`                           扫描与跟踪状态、角度和距离数据、目标选择、坐标转换
 
-#### 4.1 测距与显示流程
+  `RadarDisplay.*`                    雷达界面组织与 OLED 绘制
 
-```mermaid
+  `Motion.*`                          MPU6050 采样、相对运动计算、轨迹保存与显示
+
+  `Servo.*`                           舵机角度与 PWM 脉宽控制
+
+  `VL53L0X.*`                         测距模块封装与测量接口
+
+  `VL53L0X_ST/`                       ST 官方 API 及底层 I²C 平台接口
+
+  `mpu6050.*`                         MPU6050 寄存器访问、数据换算与校准
+
+  `Attitude.*`                        横滚角 /
+                                      俯仰角估算模块，是否已接入主循环需以当前源码为准
+
+  `Oled.*`                            OLED 帧缓冲、文字、像素和直线绘制
+
+  `Uart.*`                            串口接收判帧、命令提取与发送
+
+  `Key.*`                             按键扫描、消抖和事件生成
+
+  `Beep.*`                            蜂鸣器控制
+
+  `BreathLED.*`                       LED 闪烁与呼吸灯效果
+  ----------------------------------------------------------------------------------------
+
+其中，`Radar` 负责雷达数据和工作逻辑，`RadarDisplay`
+负责雷达界面绘制，`Motion`
+负责实验性的运动轨迹界面。外设模块封装各自的硬件接口，`main.c`
+负责模块初始化和周期调度。
+
+### 5. 工作模式
+
+固件包含三种工作模式。
+
+#### SCAN ------ 机械扫描模式
+
+-   舵机在 0°～180° 范围内往复运动。
+-   舵机到达扫描角度并稳定后，VL53L0X 执行测距。
+-   每个测量值与对应的扫描角度关联保存。
+-   无效或超出有效范围的测量结果按无效数据处理，不作为有效障碍物点保留。
+-   完成一轮扫描后，将极坐标测量数据转换为屏幕坐标并绘制雷达地图。
+
+当前项目配置文档记录的扫描步进为 10°，距离有效范围门限为 400
+mm。若源码中的参数已经调整，应以当前实际代码为准。
+
+#### TRACK ------ 目标跟踪模式
+
+-   使用最近一次完整扫描得到的最近有效目标。
+-   控制舵机转向该目标对应的角度。
+-   OLED 显示跟踪状态和目标位置。
+
+当前模式依据已完成扫描的数据确定目标。是否能够持续重新识别移动目标，取决于当前跟踪代码的实现和实测结果，不能默认视为已经具备连续动态重捕获能力。
+
+#### MOTION ------ 实验性运动轨迹模式
+
+-   使用 MPU6050 获取加速度数据。
+-   估算传感器在 X/Y 平面内的相对运动。
+-   OLED 显示估算坐标和保存的运动轨迹。
+-   当轨迹超出屏幕活动区域时，通过滚动显示窗口继续绘制。
+
+**重要限制：**
+仅依靠加速度计进行二次积分会受到零偏和噪声影响，误差会随时间累积；传感器姿态变化也会改变
+X/Y
+轴上的重力分量。因此，该模式目前属于相对运动轨迹的实验性可视化，不能作为真实位移的精确测量结果。若要实现可靠的桌面平面轨迹测量，需要考虑光流传感器或外部定位等额外测量手段。
+
+#### 按键交互
+
+当前应用通过按键事件切换雷达模式并进入 Motion
+模式。短按、长按的具体行为应以当前构建版本中的 `main.c` 和 `Key.*`
+实现为准。
+
+### 6. 测距与显示流程
+
+``` mermaid
 flowchart TD
-    A[按键 / 开机] --> B{雷达模式}
-    B -->|SCAN| C[方位步进 10°，驱动舵机]
-    C --> D[舵机稳定 100 ms]
-    D --> E[VL53L0X 单次测距]
-    E --> F{有效且 <= 400 mm?}
-    F -->|否| G[清空槽位，标无效]
-    F -->|是| H[存极坐标距离，更新扫描最小值]
-    H --> I{到过 180° 后回到 0°?}
-    I -->|是| J[极坐标->直角坐标，发布最近目标，扫描完成]
-    I -->|否| C
-    B -->|TRACK| K[每 100 ms 测当前方位]
-    K --> L[舵机指向上一轮完成扫描的最近方位]
-    J --> M[RadarDisplay 合成帧]
-    G --> M
-    L --> M
-    M --> N[每帧单次 OLED_Refresh]
+    A[系统初始化] --> B{当前工作模式}
+    B -->|SCAN| C[舵机转到扫描角度]
+    C --> D[等待舵机稳定]
+    D --> E[读取 VL53L0X]
+    E --> F[判断有效性并保存距离]
+    F --> G{是否完成一轮扫描}
+    G -->|否| C
+    G -->|是| H[更新雷达地图与最近目标]
+    H --> I[绘制雷达界面]
+    B -->|TRACK| J[读取最近一次扫描的目标]
+    J --> K[控制舵机转向目标]
+    K --> I
+    B -->|MOTION| L[读取 MPU6050]
+    L --> M[更新相对运动估算]
+    M --> N[保存并绘制运动轨迹]
 ```
 
-常量（`Module/Radar.c`）：步进 **10°**（19 槽，0–180°）、稳定 **100 ms**、间隔 **100 ms**、
-距离门限 **400 mm**。单程名义 ≈3.6 s（18×200 ms，由常量推得而非实测）。显示每 **100 ms** 重绘。
+### 7. UART 串口通信
 
-#### 4.2 工作模式（按实际实现）
+项目包含基于 USART1 的串口命令与回显通道。
 
-- **SCAN** – 0°→180°→0° 连续往复；每方位稳定后单次测距。到过 180° 回到 0° 时：极坐标→直角坐标、
-  发布本轮最近障碍、置扫描完成标志。无效读数清空对应槽位（不留过期回波）。
-- **TRACK** – 按键进入；每 100 ms 测当前方位，并把舵机指向**上一轮完成 SCAN 的最近方位**
-  （存在有效最小值后）。OLED 显示跟踪目标 + 大十字。*局限*：保持上一轮最近方位，尚不对移动目标
-  重扫 → 连续重捕获为 **Planned**。
+-   接口：USART1，115200 8N1。
+-   通过 UART 模块接收命令。
+-   固件返回 `<cmd> is ok` 格式的确认信息。
+-   OLED 可以短暂显示收到的命令及响应，之后恢复正常界面。
 
-#### 4.3 报警与开机顺序
+具体的命令结束判定方式和 OLED 显示保持时间，应以当前 `Uart.*` 和
+`main.c` 的实现为准。
 
-蜂鸣由实时距离驱动：有效 ≤ **200 mm** → 响，否则停；SCAN 一轮内覆盖所有方位。
-开机：OLED/蜂鸣/LED/舵机/按键/雷达/显示初始化 → 串口接收 → 3 次呼吸 → 学号+中文姓名屏 →
-MPU6050 初始化 → VL53L0X 初始化（READY/错误码）→ 陀螺校准 → 串口 "Radar System Ready!"。
+### 8. 编译与烧录
 
-#### 4.4 串口命令通道
+1.  使用 Keil 打开仓库中的工程文件。
+2.  检查目标芯片是否配置为 STM32F103C8T6 / STM32F103xB。
+3.  执行 Build 或 Rebuild。
+4.  使用 ST-Link 连接开发板。
+5.  下载固件并复位开发板。
+6.  依次检查 OLED、传感器初始化、舵机运动、按键、蜂鸣器和串口输出。
 
-中断接收、逐字节；帧由 `\r`/`\n` **或 20 ms 空闲**闭合（可裸命令）。回 `<cmd> is ok`；
-OLED 显示 `<cmd> is ok!` 停留 **1 s** 后恢复实时雷达图。例：发 `SCAN` → 回 `SCAN is ok`。
+原始工程目录中记录的 Keil 工程路径为：
 
-### 5. 目录结构
-
+``` text
+MDK-ARM/Lidar.uvprojx
 ```
+
+Keil 工程文件可能仍保留早期的 `Lidar` 文件名；仓库及固件项目名称为
+**OpticRadar**。除非同步更新 Keil
+工程引用和构建配置，否则不要仅为了统一名称而直接重命名工程文件或目录。
+
+### 9. 项目进度
+
+下表将已经建立的雷达功能与仍在完善的运动轨迹功能区分开。随着代码修改和实物测试推进，应及时更新状态。
+
+  功能                           当前状态
+  ------------------------------ ---------------------------
+  STM32F103C8T6 + HAL 固件框架   已实现
+  VL53L0X 初始化与测距集成       已实现
+  舵机机械扫描                   已实现
+  雷达距离数据管理与地图显示     已实现
+  SCAN / TRACK 工作逻辑          已实现，跟踪能力仍有局限
+  OLED 文字与图形绘制            已实现
+  MPU6050 数据读取               已实现
+  UART 命令与回显                已实现
+  蜂鸣器与状态 LED 控制          已实现
+  Motion 模式相对轨迹显示        开发与验证中
+  高精度平面位移测量             尚未实现
+  移动目标连续重捕获             计划完善 / 取决于当前实现
+  上位机可视化与数据记录         计划中
+
+### 10. 仓库目录
+
+以下为原 README 记录的工程结构。具体目录和文件应以当前仓库实际内容为准。
+
+``` text
 .
-├── Core/  Inc/ Src/        # CubeMX + 应用 main
-├── Module/                # 应用模块；VL53L0X_ST/ 内置 ST API
-├── Drivers/               # CMSIS + HAL（内置）
-├── MDK-ARM/               # Keil 工程 + RTE
-├── cmake/                 # 备选工具链（WIP）
-├── APP/  System/          # 预留，当前为空
-├── Lidar.ioc              # CubeMX 配置
-├── CMakeLists.txt / CMakePresets.json
+├── Core/
+│   ├── Inc/
+│   └── Src/
+├── Module/
+│   ├── Radar.*
+│   ├── RadarDisplay.*
+│   ├── Motion.*
+│   ├── Servo.*
+│   ├── VL53L0X.*
+│   ├── VL53L0X_ST/
+│   ├── mpu6050.*
+│   ├── Attitude.*
+│   ├── Oled.*
+│   ├── Uart.*
+│   ├── Key.*
+│   ├── Beep.*
+│   └── BreathLED.*
+├── Drivers/
+├── MDK-ARM/
+├── cmake/
+├── APP/
+├── System/
+├── Lidar.ioc
+├── CMakeLists.txt
+├── CMakePresets.json
 ├── startup_stm32f103xb.s
 ├── STM32F103xx_FLASH.ld
 └── README.md
 ```
 
-编译产物（`MDK-ARM/Lidar/`、`*.axf/.hex/.o/.d/.crf/.map/.lst/.bin/.elf`、`build/`、IDE 缓存）
-已被 git 忽略，不在仓库内。
+### 11. 后续计划
 
-### 6. 编译与烧录
+-   完善 Motion 模式的界面布局与轨迹连续性。
+-   评估运动估算的漂移问题，研究姿态补偿、传感器融合或光流位移测量方案。
+-   改进 TRACK 模式对移动目标的跟踪能力。
+-   增加上位机可视化和测量数据记录。
+-   核对并完善 CMake 构建配置。
+-   补充硬件实物照片、OLED 运行截图和项目演示视频。
 
-**Keil MDK-ARM（主路径）：** 打开 `MDK-ARM/Lidar.uvprojx`；include 路径已覆盖 `Core/Inc`、`Module`、
-`Module/VL53L0X_ST/Core|platform`、HAL/CMSIS；*Rebuild all* 后经 ST-Link *Download*。
-若在 µVision 外改源码，先关闭工程（拒绝保存过期缓冲）再重开编译。
+### 12. 许可证
 
-**可选 gcc 语法检查：** 见 English §6 命令。
-
-**CMake 路线：** 存在但源路径过期；对齐前以 Keil 为参考构建。
-
-### 7. 项目状态
-
-**已实现：** 舵机 0–180°（10°）稳定门控测距；极坐标表+失效+每轮极坐标→直角坐标；OLED 实时图
-（模式/IMU/信息行、刻度网、点云、TRACK 十字、单刷新）；SCAN/TRACK 按键切换；最近目标发布+TRACK 舵机锁定；
-<200 mm 蜂鸣；MPU6050 初始化+校准、加速度上屏；开机呼吸+学号姓名屏；串口回显（空闲判帧、1 s 停留）。
-
-**进行中：** `Attitude` roll/pitch 模块尚未被主循环调用；CMake/arm-clang 对齐。
-
-**计划：** TRACK 对移动目标连续重捕获；障碍形状重建；IMU 运动轨迹渲染；上位机可视化/日志。
-
-### 8. 媒体（占位）
-
-| 资产 | 位置 | 状态 |
-|---|---|---|
-| 实物照片 | `docs/media/hardware.jpg` | 待补 |
-| OLED SCAN 截图 | `docs/media/oled_scan.png` | 待补 |
-| OLED TRACK 截图 | `docs/media/oled_track.png` | 待补 |
-| 演示视频 | `docs/media/demo.mp4` | 待补 |
-
-### 9. 许可
-
-见 [LICENSE](LICENSE)。
+许可证信息见 [LICENSE](LICENSE)。

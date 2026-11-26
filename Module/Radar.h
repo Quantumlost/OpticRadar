@@ -8,7 +8,8 @@
 
 typedef enum { 
   RADAR_MODE_SCAN = 0, 
-  RADAR_MODE_TRACK 
+  RADAR_MODE_TRACK,
+  RADAR_MODE_MOTION
 } Radar_Mode;
 
 typedef struct {
