@@ -1,0 +1,47 @@
+{
+    "version": "2.0.0",
+    "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "clear": true
+    },
+    "tasks": [
+        {
+            "label": "OpticRadar: Build",
+            "type": "process",
+            "command": "pwsh",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/build.ps1"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": ["$gcc"],
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "detail": "arm-none-eabi-gcc 全量编译并显示体积"
+        },
+        {
+            "label": "OpticRadar: Build + HEX",
+            "type": "process",
+            "command": "pwsh",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/build.ps1", "-Hex"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "编译并导出 build/gcc/OpticRadar.hex"
+        },
+        {
+            "label": "OpticRadar: Rebuild",
+            "type": "process",
+            "command": "pwsh",
+            "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "tools/build.ps1", "-Clean", "-Hex"],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": ["$gcc"],
+            "detail": "清理 build/gcc 后重新编译并导出 HEX"
+        }
+    ]
+}

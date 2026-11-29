@@ -8,7 +8,7 @@ drawn as a radar picture on a 128×64 OLED. Three operating modes (SCAN / TRACK 
 MOTION), two keys, a three-step proximity alarm, and a UART command channel
 round out the firmware.
 
-Repository: `Quantumlost/OpticRadar` · Firmware target name: `Lidar`
+Repository: `Quantumlost/OpticRadar` · Build: Keil MDK-ARM (reference) or GCC via `tools/build.ps1`
 
 [English](#english) | [简体中文](#简体中文)
 
@@ -120,22 +120,50 @@ are in `Uart.*`; the main loop polls it once per iteration.
 
 ### 8. Build and flash
 
-The **Keil MDK-ARM** project is the reference build:
+Two build paths produce the same firmware. Either one works; use whichever
+toolchain you have installed.
+
+#### Keil MDK-ARM (reference)
 
 1. Open `MDK-ARM/Lidar.uvprojx` in µVision (ARMCC, target STM32F103C8).
 2. Include paths are already configured: `Core/Inc`, `Module`,
    `Module/VL53L0X_ST/Core`, `Module/VL53L0X_ST/platform`, HAL `Inc` + `Inc/Legacy`,
    and CMSIS `Device/ST/STM32F1xx/Include` + `Include`.
 3. *Rebuild all*, then *Download* over ST-Link and reset.
-4. Check the boot screen (student number / name), `VL53 READY`, then the radar view.
 
-Build output goes to `MDK-ARM/Lidar/` and is not tracked.
+Build output goes to `MDK-ARM/Lidar/` and is not tracked. The Keil project file
+keeps its original `Lidar` name because the target, output directory and
+`.ioc` all reference it; renaming it buys nothing and risks breaking the build.
+
+#### GCC (arm-none-eabi) — VS Code or terminal
+
+Requires STM32CubeCLT (or any `arm-none-eabi-gcc` on `PATH`). The toolchain
+location is set at the top of `tools/build.ps1` and in
+`.vscode/tasks.json`.
+
+```powershell
+pwsh tools/build.ps1 -Hex          # build + export hex
+pwsh tools/build.ps1 -Clean -Hex   # clean rebuild
+```
+
+In VS Code: `Ctrl+Shift+B` runs *OpticRadar: Build*; the command palette also
+offers *Build + HEX* and *Rebuild*. Output lands in `build/gcc/` (`OpticRadar.elf`,
+`.hex`, `.map`) and is not tracked.
+
+The `.vscode/` folder carries IntelliSense settings (`c_cpp_properties.json`),
+build task definitions (`tasks.json`), and editor defaults
+(`settings.json`). `.clangd` mirrors the same include paths for clangd users.
+
+#### First boot
+
+After flashing, the OLED shows `OpticRadar / Laser Ranging / Initializing` for
+one second, then `VL53 READY` (or a VL53L0X error code), then the radar view.
 
 A `cmake/` tree and `CMakeLists.txt` are also present, exported by STM32CubeMX.
 They are a **skeleton only**: the CubeMX CMake files reference no sources from
 `Module/`, add no include path for it, and do not link `libm` (needed by
-`cosf`/`sinf`/`sqrtf`). It does not build this firmware as-is; treat Keil as the
-only supported build path until that is reconciled.
+`cosf`/`sinf`/`sqrtf`). It does not build this firmware as-is. Use Keil or
+`tools/build.ps1` instead.
 
 ### 9. Repository layout
 
@@ -162,6 +190,8 @@ only supported build path until that is reconciled.
 │   └── CMSIS/                Core, Include, Device only
 ├── MDK-ARM/                  Keil project (Lidar.uvprojx, RTE, startup)
 ├── cmake/                    CubeMX CMake skeleton (unused)
+├── tools/build.ps1           GCC build script (used by VS Code tasks)
+├── .vscode/                  IntelliSense, build tasks, editor settings
 ├── Lidar.ioc                 STM32CubeMX project
 ├── startup_stm32f103xb.s     GCC startup file (root) + ARMCC one under MDK-ARM/
 ├── STM32F103xx_FLASH.ld      GCC linker script
@@ -179,8 +209,9 @@ only supported build path until that is reconciled.
 | OLED text, pixels, lines, arcs | Done |
 | MPU6050 acquisition + calibration | Done |
 | Two-key UI with 3-step alarm | Done |
+| GCC build (`tools/build.ps1`) + VS Code tasks | Done |
 | Motion trace accuracy | Experimental |
-| CMake build | Skeleton, not usable |
+| CubeMX CMake skeleton | Not usable |
 | Host-side visualization / logging | Not started |
 
 ### 11. License
@@ -201,7 +232,7 @@ VL53L0X 飞行时间测距模块在 0°～180° 范围内往复扫描，每个�
 经极坐标转换后绘制到 128×64 OLED 上。固件包含 SCAN / TRACK / MOTION 三种工作
 模式、两路按键、三档近距离报警和一路串口命令通道。
 
-仓库地址：`Quantumlost/OpticRadar`；固件工程名：`Lidar`。
+仓库地址：`Quantumlost/OpticRadar`；构建方式：Keil MDK-ARM（参考）或 GCC（`tools/build.ps1`）。
 
 ### 2. 主要功能
 
@@ -299,20 +330,46 @@ if (Radar_IsCurrentDistanceValid() &&
 
 ### 9. 编译与烧录
 
-**Keil MDK-ARM 是唯一的参考构建方式**：
+两条构建路径产出同一份固件，装了哪套工具链就用哪条。
+
+#### Keil MDK-ARM（参考）
 
 1. 用 µVision 打开 `MDK-ARM/Lidar.uvprojx`（ARMCC，目标 STM32F103C8）。
 2. include 路径已配置好：`Core/Inc`、`Module`、`Module/VL53L0X_ST/Core`、
    `Module/VL53L0X_ST/platform`、HAL `Inc` 与 `Inc/Legacy`、CMSIS
    `Device/ST/STM32F1xx/Include` 与 `Include`。
 3. *Rebuild all*，再用 ST-Link *Download* 后复位。
-4. 检查开机信息（学号 / 姓名）、`VL53 READY`，然后进入雷达界面。
 
-编译产物输出到 `MDK-ARM/Lidar/`，不入库。
+编译产物输出到 `MDK-ARM/Lidar/`，不入库。Keil 工程文件保留原名 `Lidar`：Target、
+输出目录和 `.ioc` 都引用它，改名没有收益，反而容易把工程弄坏。
+
+#### GCC（arm-none-eabi）—— VS Code 或终端
+
+需要安装 STM32CubeCLT，或 `PATH` 中已有 `arm-none-eabi-gcc`。工具链位置写在
+`tools/build.ps1` 顶部；`.vscode/settings.json` 会把它加到 VS Code 终端的 `PATH`。
+
+```powershell
+pwsh tools/build.ps1 -Hex          # 编译并导出 hex
+pwsh tools/build.ps1 -Clean -Hex   # 清理后重新编译
+```
+
+VS Code 里按 `Ctrl+Shift+B` 执行 *OpticRadar: Build*，命令面板里另有
+*Build + HEX* 和 *Rebuild*。产物在 `build/gcc/`（`OpticRadar.elf`、`.hex`、
+`.map`），不入库。
+
+`.vscode/` 提供 IntelliSense 配置（`c_cpp_properties.json`）、构建任务
+（`tasks.json`）和编辑器默认设置（`settings.json`）；`.clangd` 为 clangd 用户
+提供同一套 include 路径。
+
+#### 开机画面
+
+烧录后 OLED 先显示 `OpticRadar / Laser Ranging / Initializing`（约 1 秒），随后是
+`VL53 READY`（或 VL53L0X 错误码），再进入雷达界面。
 
 仓库里的 `cmake/` 与 `CMakeLists.txt` 是 STM32CubeMX 导出的**骨架**：没有引用
 `Module/` 下的业务源文件、没有加入该目录的 include 路径、也没有链接 `libm`
-（`cosf`/`sinf`/`sqrtf` 需要）。当前状态下它编译不通过，Keil 之外没有可用的构建路径。
+（`cosf`/`sinf`/`sqrtf` 需要）。当前状态下它编译不通过，请使用 Keil 或
+`tools/build.ps1`。
 
 ### 10. 目录结构
 
@@ -339,6 +396,8 @@ if (Radar_IsCurrentDistanceValid() &&
 │   └── CMSIS/                仅保留 Core、Include、Device
 ├── MDK-ARM/                  Keil 工程（Lidar.uvprojx、RTE、启动文件）
 ├── cmake/                    CubeMX 的 CMake 骨架（当前未使用）
+├── tools/build.ps1           GCC 构建脚本（VS Code 任务调用）
+├── .vscode/                  IntelliSense、构建任务、编辑器设置
 ├── Lidar.ioc                 STM32CubeMX 工程
 ├── startup_stm32f103xb.s     GCC 启动文件（根目录），ARMCC 版本在 MDK-ARM/ 下
 ├── STM32F103xx_FLASH.ld      GCC 链接脚本
@@ -348,7 +407,7 @@ if (Radar_IsCurrentDistanceValid() &&
 ### 11. 项目状态
 
 | 项目 | 状态 |
-|---|---|
+|---|------|
 | HAL 固件、时钟、外设初始化 | 已完成 |
 | VL53L0X 初始化与测距 | 已完成 |
 | 舵机扫描与 19 点建图 | 已完成 |
@@ -356,8 +415,9 @@ if (Radar_IsCurrentDistanceValid() &&
 | OLED 文字、像素、直线、圆弧 | 已完成 |
 | MPU6050 采集与校准 | 已完成 |
 | 双按键 + 三档报警 | 已完成 |
+| GCC 构建（`tools/build.ps1`）与 VS Code 任务 | 已完成 |
 | 运动轨迹精度 | 实验性 |
-| CMake 构建 | 仅骨架，不可用 |
+| CubeMX 导出的 CMake 骨架 | 不可用 |
 | 上位机可视化 / 数据记录 | 未开始 |
 
 ### 12. 许可证

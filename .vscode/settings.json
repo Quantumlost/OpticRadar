@@ -1,0 +1,23 @@
+{
+    "files.encoding": "utf8",
+    "files.eol": "\n",
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "files.associations": {
+        "*.ioc": "properties",
+        "*.uvprojx": "xml",
+        "*.uvoptx": "xml",
+        "*.ld": "c"
+    },
+    "search.exclude": {
+        "**/Drivers": true,
+        "**/build": true,
+        "**/MDK-ARM/Lidar": true
+    },
+    "files.exclude": {
+        "**/.mxproject": true
+    },
+    "terminal.integrated.env.windows": {
+        "PATH": "D:\\STM32CubeCLT_1.22.0\\GNU-tools-for-STM32\\bin;${env:PATH}"
+    }
+}

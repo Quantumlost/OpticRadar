@@ -24,9 +24,4 @@ MDK-ARM/DebugConfig/
 Objects/
 Listings/
 .idea/
-.vscode/
-
-# nested clone of the GitHub repo kept locally; not part of this firmware tree
-OpticRadar/
-# local release packages
 release/
