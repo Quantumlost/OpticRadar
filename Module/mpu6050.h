@@ -4,8 +4,8 @@
 #include "main.h"
 #include "stm32f1xx_hal_def.h"
 
-#define MPU6050_ADDR    (0x68 << 1)
-#define MPU6050_WHO_AM_I    0x75
+#define MPU6050_ADDR (0x68 << 1)
+#define MPU6050_WHO_AM_I 0x75
 
 typedef struct {
     int16_t Accel_X;

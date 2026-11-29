@@ -14,6 +14,9 @@
 
 #define RADAR_MAX_DISTANCE 400
 
+// 上电默认报警距离 10cm
+#define RADAR_ALARM_DISTANCE_DEFAULT 100
+
 #define RADAR_PI 3.1415926f
 
 typedef struct {
@@ -54,6 +57,7 @@ static uint8_t radar_has_reached_max = 0;
 // 一轮扫描完成标志
 static uint8_t radar_scan_complete = 0;
 
+
 void Radar_Init(void) {
   uint8_t i;
 
@@ -83,7 +87,7 @@ void Radar_Init(void) {
   radar_move_start_tick = HAL_GetTick();
   radar_last_scan_tick = HAL_GetTick();
 
-  // 清空37个扫描点
+  // 清空19个扫描点
   for (i = 0; i < RADAR_SCAN_POINT_COUNT; i++) {
     radar_points[i].distance = 0;
     radar_points[i].valid = 0;
@@ -351,4 +355,19 @@ void Radar_UpdateTrack(void) {
 
 uint8_t Radar_GetMinDistanceValid(void) {
   return radar.min_distance_valid;
+}
+
+
+
+
+
+
+static uint16_t alarm_distance = RADAR_ALARM_DISTANCE_DEFAULT;
+
+void Radar_SetAlarmDistance(uint16_t distance) {
+  alarm_distance = distance;
+}
+
+uint16_t Radar_GetAlarmDistance(void) {
+  return alarm_distance;
 }

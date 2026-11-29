@@ -243,7 +243,7 @@ void OLED_ShowString(uint8_t x, uint8_t page, const char *str) {
 }
 
 
-// 画线（Bresenham 算法）
+// Bresenham 画线
 void OLED_DrawLine(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t color) {
     int16_t dx, dy, sx, sy, err, e2;
 

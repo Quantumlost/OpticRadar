@@ -19,8 +19,10 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "i2c.h"
+#include "stm32f103xb.h"
 #include "stm32f1xx_hal.h"
 #include "stm32f1xx_hal_def.h"
+#include "stm32f1xx_hal_gpio.h"
 #include "stm32f1xx_hal_i2c.h"
 #include "stm32f1xx_hal_uart.h"
 #include "tim.h"
@@ -36,7 +38,6 @@
 #include "Servo.h"
 #include "Oled.h"
 #include "mpu6050.h"
-#include "Attitude.h"
 #include "Radar.h"
 #include "RadarDisplay.h"
 #include "Uart.h"
@@ -57,7 +58,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-#define ALARM_DISTANCE 200
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -69,23 +70,17 @@
 
 /* USER CODE BEGIN PV */
 
-char oled_buffer[24];
-
-//MPU6050_Data mpu_data;
-MPU6050_ScaledData mpu_scaled;
-Attitude_Data attitude;
 char display_buffer[20];
 
-uint32_t last_mpu_update = 0;
-uint32_t last_display_update = 0;
 uint32_t now;
 uint32_t last_key_scan = 0;
 uint32_t radar_display_tick = 0;
-  
-uint8_t attitude_initialized = 0;
 
-char oled_distance_str[24];
 VL53L0X_Error vl53_error = VL53L0X_ERROR_NONE;
+
+// 报警距离三档：10cm / 20cm / 30cm
+uint16_t dis_mode[3] = {100, 200, 300};
+uint8_t dis_index = 0;
 
 // USART 串口数据
 char uart_command[64];
@@ -172,6 +167,8 @@ int main(void)
 
   OLED_Clear();
 	
+  Radar_SetAlarmDistance(dis_mode[dis_index]);
+
   if (MPU6050_Init() != HAL_OK) {
     OLED_ShowString(0, 0, "MPU6050 Preparing...");
   }
@@ -226,12 +223,13 @@ int main(void)
       uart_display_hold = 0;
     }
 
+
     // SCAN / TRACK 模式
     if (Radar_GetMode() != RADAR_MODE_MOTION) {
       Radar_UpdateScanAngle();
       Radar_UpdateTrack();
 
-      if (Radar_IsCurrentDistanceValid() && Radar_GetCurrentDistance() <= ALARM_DISTANCE) {
+      if (Radar_IsCurrentDistanceValid() && Radar_GetCurrentDistance() <= Radar_GetAlarmDistance()) {
         Beep_On();
       }
       else {
@@ -274,7 +272,7 @@ int main(void)
 
       Key_Scan();
 
-      Key_Event_t key_event = Key_GetEvent();
+      Key_Event_t key_event = Key_GetEvent(KEY_MODE);
 
       // 短按
       if (key_event == KEY_EVENT_PRESS) {
@@ -299,6 +297,17 @@ int main(void)
           motion_update_tick = HAL_GetTick();
           motion_display_tick = HAL_GetTick();
         }
+      }
+
+      // 报警距离切换键 PB14：短按循环 10cm -> 20cm -> 30cm
+      if (Key_GetEvent(KEY_DIST) == KEY_EVENT_PRESS) {
+        dis_index++;
+
+        if (dis_index >= 3) {
+          dis_index = 0;
+        }
+
+        Radar_SetAlarmDistance(dis_mode[dis_index]);
       }
     }
     /* USER CODE END WHILE */

@@ -19,9 +19,7 @@
 #define RADAR_PI 3.1415926f
 
 static void RadarDisplay_DrawMode(void) {
-    Radar_Mode mode;
-
-    mode = Radar_GetMode();
+    Radar_Mode mode = Radar_GetMode();
 
     if (mode == RADAR_MODE_SCAN) {
         OLED_ShowString(0, 0, "Mode:SCAN");
@@ -31,17 +29,26 @@ static void RadarDisplay_DrawMode(void) {
     }
 }
 
-static void RadarDisplay_DrawMpu(void) {
-    MPU6050_ScaledData mpu;
+static void RadarDisplay_DrawAlarm(void) {
     char str[24];
 
+    sprintf(str, "ALM:%dcm", (int)(Radar_GetAlarmDistance() / 10));
+
+    OLED_ShowString(64, 0, str);
+}
+
+static void RadarDisplay_DrawMpu(void) {
+//    MPU6050_ScaledData mpu;
+//    char str[24];
+    /*
     if (MPU6050_GetScaledData(&mpu) != HAL_OK) {
         OLED_ShowString(66, 0, "MPU ERR");
         return;
     }
-
+    
     sprintf(str, "X:%d Y:%d", (int)(mpu.Accel_X * 1000), (int)(mpu.Accel_Y * 1000));
     OLED_ShowString(66, 0, str);
+    */
 }
 
 static void RadarDisplay_DrawInfo(void) {
@@ -160,6 +167,7 @@ void RadarDisplay_Draw(void) {
 
     RadarDisplay_DrawMpu();
     RadarDisplay_DrawMode();
+    RadarDisplay_DrawAlarm();
     RadarDisplay_DrawInfo();
 
     OLED_DrawLine(0, 17, 127, 17, 1);

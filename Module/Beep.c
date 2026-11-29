@@ -14,3 +14,4 @@ void Beep_On(void) {
 void Beep_Off(void) {
     HAL_GPIO_WritePin(GPIOB, GPIO_PIN_0, GPIO_PIN_SET);
 }
+

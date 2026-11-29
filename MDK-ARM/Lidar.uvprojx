@@ -764,11 +764,6 @@
               <FilePath>..\Module\Servo.c</FilePath>
             </File>
             <File>
-              <FileName>Attitude.c</FileName>
-              <FileType>1</FileType>
-              <FilePath>..\Module\Attitude.c</FilePath>
-            </File>
-            <File>
               <FileName>Radar.c</FileName>
               <FileType>1</FileType>
               <FilePath>..\Module\Radar.c</FilePath>

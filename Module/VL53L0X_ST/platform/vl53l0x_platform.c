@@ -65,8 +65,8 @@ int _I2CRead(VL53L0X_DEV Dev, uint8_t *pdata, uint32_t count) {
 }
 
 // the ranging_sensor_comms.dll will take care of the page selection
-/* 逐寄存器写：不依赖器件寄存器地址自增。部分兼容/克隆模块在连续地址
- * 访问时地址不会递增，整块数据会全部落到同一个寄存器。 */
+/* 逐寄存器写：不依赖器件寄存器地址自增 部分兼容/克隆模块在连续地址
+ * 访问时地址不会递增 整块数据会全部落到同一个寄存器 */
 VL53L0X_Error VL53L0X_WriteMulti(VL53L0X_DEV Dev, uint8_t index, uint8_t *pdata, uint32_t count) {
     VL53L0X_Error Status = VL53L0X_ERROR_NONE;
     uint32_t i;
@@ -86,9 +86,7 @@ VL53L0X_Error VL53L0X_WriteMulti(VL53L0X_DEV Dev, uint8_t index, uint8_t *pdata,
 }
 
 // the ranging_sensor_comms.dll will take care of the page selection
-/* 逐寄存器读：理由同 VL53L0X_WriteMulti()。
- * 这是本工程出现“距离只显示 257(=0x0101) 整数倍”的根因——
- * 一次连读 12 字节时 0x1E/0x1F 会读到同一个值。 */
+/* 一次连读 12 字节时 0x1E/0x1F 会读到同一个值。 */
 VL53L0X_Error VL53L0X_ReadMulti(VL53L0X_DEV Dev, uint8_t index, uint8_t *pdata, uint32_t count) {
     VL53L0X_Error Status = VL53L0X_ERROR_NONE;
     uint32_t i;

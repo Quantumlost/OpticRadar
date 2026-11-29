@@ -6,6 +6,7 @@
 
 VL53L0X_Error VL53L0X_Init(void);
 VL53L0X_Error VL53L0X_ReadDistance(uint16_t *distance, uint8_t *range_status);
+
 // 滤波 
 uint16_t VL53L0X_MedianFilter(uint16_t new_value);
 uint8_t VL53L0X_GetInitStatus(void);  
